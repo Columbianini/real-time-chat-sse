@@ -1,0 +1,16 @@
+[workspace]
+authors = ["Dongni An <da2899@columbia.edu>"]
+channels = ["conda-forge"]
+name = "ServerSideEvent"
+platforms = ["linux-64"]
+version = "0.1.0"
+
+[tasks]
+
+[dependencies]
+flask = ">=3.1.2,<4"
+redis-py = ">=7.0.0,<8"
+requests = ">=2.32.5,<3"
+flask-assets = ">=2.1.0,<3"
+sseclient-py = ">=1.8.0,<2"
+gunicorn = ">=23.0.0,<24"

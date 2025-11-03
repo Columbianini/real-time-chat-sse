@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-time Messaging System</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background-color: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        #messages {
+            height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 10px;
+            margin-bottom: 20px;
+            background-color: #fafafa;
+        }
+        .message {
+            padding: 8px;
+            margin: 5px 0;
+            border-radius: 4px;
+            background-color: #e9ecef;
+        }
+        .message.own {
+            background-color: #d1ecf1;
+            border-left: 4px solid #0dcaf0;
+        }
+        .message.system {
+            background-color: #fff3cd;
+            border-left: 4px solid #ffc107;
+        }
+        .message-input {
+            display: flex;
+            gap: 10px;
+        }
+        #messageInput {
+            flex: 1;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        button {
+            padding: 10px 20px;
+            background-color: #0d6efd;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button:hover {
+            background-color: #0b5ed7;
+        }
+        #clientId {
+            font-size: 0.8em;
+            color: #6c757d;
+            margin-bottom: 10px;
+        }
+        #connectionStatus {
+            padding: 5px 10px;
+            border-radius: 4px;
+            margin-bottom: 10px;
+        }
+        #connectionStatus.connected {
+            background-color: #d1e7dd;
+            color: #0f5132;
+        }
+        #connectionStatus.disconnected {
+            background-color: #f8d7da;
+            color: #842029;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Real-time Messaging System</h1>
+        <div id="connectionStatus" class="disconnected">Disconnected</div>
+        <div id="clientId">Client ID: Not connected</div>
+        
+        <div id="messages">
+            <div class="message system">Welcome to the real-time messaging system!</div>
+            <div class="message system">Connect to start receiving messages...</div>
+        </div>
+        
+        <div class="message-input">
+            <input type="text" id="messageInput" placeholder="Type your message here..." />
+            <button id="sendButton" onclick="sendMessage()">Send</button>
+        </div>
+        
+        <div style="margin-top: 20px;">
+            <button onclick="connect()">Connect</button>
+            <button onclick="disconnect()">Disconnect</button>
+            <button onclick="clearMessages()">Clear Messages</button>
+        </div>
+    </div>
+
+    <script>
+        let eventSource = null;
+        let clientId = null;
+
+        // Function to connect to the SSE endpoint
+        function connect() {
+            if (eventSource) {
+                eventSource.close();
+            }
+
+            // Connect to the SSE endpoint
+            eventSource = new EventSource('/events');
+            
+            // Handle incoming messages
+            eventSource.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    handleMessage(data);
+                } catch (e) {
+                    console.log('Received raw message:', event.data);
+                }
+            };
+
+            // Handle connection opened
+            eventSource.onopen = function() {
+                updateConnectionStatus(true);
+                addMessage('Connected to server', 'system');
+            };
+
+            // Handle connection errors
+            eventSource.onerror = function(err) {
+                updateConnectionStatus(false);
+                addMessage('Connection error occurred', 'system');
+                console.error('EventSource failed:', err);
+            };
+        }
+
+        // Function to handle different types of messages
+        function handleMessage(data) {
+            if (data.type === 'connected') {
+                clientId = data.clientId;
+                document.getElementById('clientId').textContent = 'Client ID: ' + clientId;
+                addMessage('Connected with client ID: ' + clientId, 'system');
+            } else if (data.type === 'heartbeat') {
+                // Heartbeat - just for keeping connection alive
+                console.log('Heartbeat received');
+            } else if (data.type === 'message') {
+                // Regular message
+                const messageClass = (data.sender === 'me') ? 'own' : '';
+                addMessage(`${data.sender}: ${data.message}`, messageClass, data.timestamp);
+            } else {
+                // Unknown message type
+                addMessage('Received: ' + JSON.stringify(data), 'system');
+            }
+        }
+
+        // Function to send a message to the server
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const message = input.value.trim();
+            
+            if (message) {
+                fetch('/send', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        sender: clientId ? clientId.substring(0, 8) : 'me',
+                        message: message
+                    })
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        input.value = '';
+                    } else {
+                        addMessage('Error sending message: ' + data.message, 'system');
+                    }
+                })
+                .catch(error => {
+                    addMessage('Error sending message: ' + error.message, 'system');
+                });
+            }
+        }
+
+        // Function to add a message to the display
+        function addMessage(text, className = '', timestamp = null) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'message ' + className;
+            
+            // Format timestamp if provided
+            let timeString = '';
+            if (timestamp) {
+                const date = new Date(timestamp * 1000);
+                timeString = `[${date.toLocaleTimeString()}] `;
+            }
+            
+            messageDiv.textContent = timeString + text;
+            messagesDiv.appendChild(messageDiv);
+            
+            // Scroll to bottom
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        // Function to update connection status display
+        function updateConnectionStatus(connected) {
+            const statusDiv = document.getElementById('connectionStatus');
+            statusDiv.textContent = connected ? 'Connected' : 'Disconnected';
+            statusDiv.className = connected ? 'connected' : 'disconnected';
+        }
+
+        // Function to disconnect from the SSE endpoint
+        function disconnect() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+                updateConnectionStatus(false);
+                addMessage('Disconnected from server', 'system');
+            }
+        }
+
+        // Function to clear messages
+        function clearMessages() {
+            const messagesDiv = document.getElementById('messages');
+            messagesDiv.innerHTML = '';
+        }
+
+        // Allow sending message with Enter key
+        document.getElementById('messageInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Connect automatically when page loads
+        window.onload = function() {
+            connect();
+        };
+    </script>
+</body>
+</html>
